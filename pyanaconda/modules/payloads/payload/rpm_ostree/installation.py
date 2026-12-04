@@ -28,7 +28,12 @@ from pyanaconda.core.configuration.anaconda import conf
 from pyanaconda.core.glib import GError, Variant, create_new_context, format_size_full
 from pyanaconda.core.i18n import _
 from pyanaconda.core.path import make_directories, set_system_root
-from pyanaconda.core.util import execProgram, execReadlines, execWithRedirect
+from pyanaconda.core.util import (
+    execProgram,
+    execReadlines,
+    execWithRedirect,
+    resolve_mount_target,
+)
 from pyanaconda.modules.common.constants.objects import BOOTLOADER, DEVICE_TREE
 from pyanaconda.modules.common.constants.services import LOCALIZATION, STORAGE
 from pyanaconda.modules.common.errors.installation import (
@@ -175,11 +180,10 @@ class PrepareMountTargetsTaskBase(Task):  # pylint: disable=abstract-method
             src = self._sysroot + src
 
         # Canonicalize dest to the full path
-        dest = self._sysroot + dest
         # Resolve symlinks as bind mounting over symlinks does not
         # seem to work on btrfs:
         # https://bugzilla.redhat.com/show_bug.cgi?id=2262892
-        dest = os.path.realpath(dest)
+        dest = self._sysroot + resolve_mount_target(self._sysroot, dest)
 
         if bind_ro:
             safe_exec_program("mount", ["--bind", src, src])
