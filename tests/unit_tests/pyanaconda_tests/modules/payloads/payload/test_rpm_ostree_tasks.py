@@ -35,6 +35,7 @@ from pyanaconda.modules.payloads.payload.rpm_ostree.installation import (
     CopyBootloaderDataTask,
     DeployOSTreeTask,
     InitOSTreeFsAndRepoTask,
+    PrepareBootcMountTargetsTask,
     PrepareOSTreeMountTargetsTask,
     PullRemoteAndDeleteTask,
     SetSystemRootTask,
@@ -70,7 +71,44 @@ def _make_container_config_data():
     return data
 
 
+@pytest.mark.parametrize("task_class", [PrepareOSTreeMountTargetsTask, PrepareBootcMountTargetsTask])
+@patch("pyanaconda.modules.payloads.payload.rpm_ostree.installation.resolve_mount_target")
+def test_deployment_mount_alias(resolve, tmp_path, task_class):
+    """Bind the physical mount at its canonical deployment destination."""
+    resolve.return_value = "/var/home"
+    task = task_class(str(tmp_path), "/physroot", _make_config_data())
+    with patch("pyanaconda.modules.payloads.payload.rpm_ostree.installation.safe_exec_program") as run:
+        task._handle_other_mount_points({"/home": "device"})
+        run.assert_called_once_with(
+            "mount", ["--bind", "/physroot/home", str(tmp_path / "var/home")]
+        )
+    resolve.assert_called_once_with(str(tmp_path), "/home")
+    assert task._internal_mounts == [str(tmp_path / "var/home")]
+
+
+@pytest.mark.parametrize("task_class", [PrepareOSTreeMountTargetsTask, PrepareBootcMountTargetsTask])
+@patch("pyanaconda.modules.payloads.payload.rpm_ostree.installation.resolve_mount_target")
+def test_deployment_mount_unresolved(resolve, tmp_path, task_class):
+    """Fail before mounting or making directories if the target cannot be resolved."""
+    resolve.side_effect = ValueError("Failed to resolve mount target")
+    task = task_class(str(tmp_path), "/physroot", _make_config_data())
+    with patch("pyanaconda.modules.payloads.payload.rpm_ostree.installation.safe_exec_program") as run:
+        with pytest.raises(ValueError, match="Failed to resolve"):
+            task._handle_other_mount_points({"/home": "device"})
+        run.assert_not_called()
+    assert not task._internal_mounts
+
+
 class PrepareOSTreeMountTargetsTaskTestCase(unittest.TestCase):
+
+    def setUp(self):
+        # Resolving needs a chroot into the deployment; keep mount targets as given.
+        patcher = patch(
+            "pyanaconda.modules.payloads.payload.rpm_ostree.installation.resolve_mount_target",
+            side_effect=lambda root, path: path
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     @patch("os.path.exists")
     @patch("pyanaconda.modules.payloads.payload.rpm_ostree.installation.make_directories")

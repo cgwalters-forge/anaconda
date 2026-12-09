@@ -742,6 +742,19 @@ class MiscTests(unittest.TestCase):
         assert not util.restorecon(["baz"], root="/root")
         exec_mock.assert_called_once_with("restorecon", ["-r", "baz"], root="/root")
 
+    @patch("pyanaconda.core.util.execProgram")
+    def test_resolve_mount_target(self, exec_mock):
+        """Test resolving a mount target with realpath inside the root"""
+        exec_mock.return_value = (0, "/var/home\n")
+        assert util.resolve_mount_target("/deployment", "/home") == "/var/home"
+        exec_mock.assert_called_once_with(
+            "realpath", ["-m", "--", "/home"], root="/deployment", filter_stderr=True
+        )
+
+        exec_mock.return_value = (1, "")
+        with pytest.raises(ValueError, match="Failed to resolve mount target /home"):
+            util.resolve_mount_target("/deployment", "/home")
+
     @patch("pyanaconda.core.util.execWithCapture")
     @patch("pyanaconda.core.util.os.path.exists")
     def test_ipmi_report(self, exists_mock, exec_mock):

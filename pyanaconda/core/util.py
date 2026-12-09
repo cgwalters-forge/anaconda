@@ -947,6 +947,25 @@ def generate_installer_packages_log():
         f.write(packages)
 
 
+def resolve_mount_target(root, path):
+    """Resolve a mount path inside root, returning a target-system absolute path.
+
+    Run realpath chrooted into root, so absolute symlinks are resolved against
+    the target system rather than the installer. Missing components are allowed
+    because mount preparation creates them.
+
+    :param str root: the target system root
+    :param str path: an absolute path in the target system
+    :return str: the canonical path in the target system
+    :raise ValueError: if realpath fails, e.g. on a symlink loop
+    """
+    rc, output = execProgram("realpath", ["-m", "--", path], root=root, filter_stderr=True)
+    if rc != 0:
+        raise ValueError("Failed to resolve mount target {} in {}".format(path, root))
+
+    return output.rstrip("\n")
+
+
 def get_image_packages_info(max_string_chars=0):
     """List of strings containing versions of installer image packages.
 
