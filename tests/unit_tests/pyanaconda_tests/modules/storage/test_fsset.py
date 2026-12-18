@@ -20,6 +20,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
 from blivet.devices import StorageDevice
 from blivet.devicetree import DeviceTree
 from blivet.formats import get_format
@@ -41,6 +42,30 @@ class FSSetTestCase(unittest.TestCase):
     def _add_device(self, device):
         """Add a device to the device tree."""
         self.devicetree._add_device(device)
+
+    @patch("pyanaconda.modules.storage.devicetree.fsset.resolve_mount_target")
+    def test_canonical_fstab_mount_target(self, resolve):
+        """Only deployment fstab generation follows mount aliases."""
+        resolve.side_effect = lambda root, path: {"/home": "/var/home"}.get(path, path)
+        root = StorageDevice("root", fmt=get_format("ext4", mountpoint="/"))
+        home = StorageDevice("home", fmt=get_format("ext4", mountpoint="/home"))
+        self._add_device(root)
+        self._add_device(home)
+        with tempfile.TemporaryDirectory() as deployment:
+            assert [e.file for e in self.fsset.fstab()] == ["/", "/home"]
+            resolve.assert_not_called()
+            fstab = self.fsset.fstab(mount_target_root=deployment)
+            assert [e.file for e in fstab] == ["/", "/var/home"]
+            resolve.assert_any_call(deployment, "/home")
+            # Do not change Blivet's already-mounted physical-root paths.
+            assert home.format.mountpoint == "/home"
+            fstab.write(dest_file=deployment + "/fstab")
+            with open(deployment + "/fstab") as stream:
+                assert "/var/home" in stream.read()
+
+            resolve.side_effect = ValueError("Failed to resolve mount target")
+            with pytest.raises(ValueError, match="Failed to resolve"):
+                self.fsset.fstab(mount_target_root=deployment)
 
     def _get_mount_points(self, devices):
         """Get mount points of the given devices."""
